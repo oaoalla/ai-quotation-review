@@ -132,7 +132,7 @@ function renderRecord() {
     $('#extractionTitle').textContent = recognizing ? 'AI 正在识别客户需求…' :
       currentQuote.extraction_status === 'failed' ? 'AI 识别失败' :
       currentQuote.extraction_status === 'succeeded' ? 'AI 识别已完成' : '尚未进行 AI 识别';
-    $('#extractionMessage').textContent = recognizing ? '原文已保存，正在等待 MiniMax 返回结果。' :
+    $('#extractionMessage').textContent = recognizing ? '原文已保存，正在识别报价信息。' :
       currentQuote.extraction_error ? `${currentQuote.extraction_error}。可以重试，也可以选择手动录入。` :
       currentQuote.extraction_status === 'succeeded' ? '识别字段已填入下方，请逐项核对、修改或补充后确认保存。' :
       '先识别客户需求，再核对自动填入的字段。';

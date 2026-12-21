@@ -61,15 +61,33 @@ def validate_evidence(data: QuoteData, raw_text: str) -> tuple[QuoteData, list[s
     return data, warnings
 
 
-class MiniMaxExtractor:
+class OpenAICompatibleExtractor:
+    """Chat Completions adapter; legacy environment names remain supported."""
+
     def __init__(self, key: str | None = None, base_url: str | None = None, model: str | None = None):
-        self.key = key if key is not None else os.getenv("MINIMAX_API_KEY", "")
-        self.base_url = (base_url or os.getenv("MINIMAX_BASE_URL") or "https://api.minimax.cn/v1").rstrip("/")
-        self.model = model or os.getenv("MINIMAX_MODEL") or "MiniMax-M3.1-Flash"
+        legacy = os.getenv("AI_PROVIDER", "").lower().strip() == "minimax" or (
+            any(os.getenv(name) for name in ("MINIMAX_API_KEY", "MINIMAX_BASE_URL", "MINIMAX_MODEL"))
+            and not any(os.getenv(name) for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"))
+        )
+        self.key = key if key is not None else os.getenv("OPENAI_API_KEY") or os.getenv("MINIMAX_API_KEY", "")
+        self.base_url = (base_url if base_url is not None else
+                         os.getenv("OPENAI_BASE_URL") or os.getenv("MINIMAX_BASE_URL") or
+                         ("https://api.minimax.cn/v1" if legacy else "")).strip().rstrip("/")
+        self.model = (model if model is not None else
+                      os.getenv("OPENAI_MODEL") or os.getenv("MINIMAX_MODEL") or
+                      ("MiniMax-M3.1-Flash" if legacy else "")).strip()
 
     def extract(self, raw_text: str) -> QuoteData:
         if not self.key:
-            raise ExtractionError("MiniMax API Key 未配置，请在 .env 中填写 MINIMAX_API_KEY", "missing_key")
+            raise ExtractionError("模型 API Key 未配置，请在 .env 中填写 OPENAI_API_KEY", "missing_key")
+        if not self.model:
+            raise ExtractionError("模型名称未配置，请填写 OPENAI_MODEL", "missing_model")
+        try:
+            url = httpx.URL(self.base_url)
+        except httpx.InvalidURL as exc:
+            raise ExtractionError("模型接口地址无效，请检查 OPENAI_BASE_URL", "invalid_config") from exc
+        if url.scheme not in {"http", "https"} or not url.host or url.query or url.fragment:
+            raise ExtractionError("模型接口地址无效，请填写 OPENAI_BASE_URL，例如 https://your-provider.example/v1", "invalid_config")
 
         tool = {
             "type": "function",
@@ -96,8 +114,6 @@ class MiniMaxExtractor:
             "tool_choice": {"type": "function", "function": {"name": "extract_quote"}},
             "max_completion_tokens": 16384,
         }
-        if self.model == "MiniMax-M3.1-Flash":
-            body["reasoning_effort"] = "low"
 
         try:
             return self._parse_response(self._request(body))
@@ -132,19 +148,19 @@ class MiniMaxExtractor:
                         continue
                     break
         except httpx.TimeoutException as exc:
-            raise ExtractionError("MiniMax 请求超时，请重试", "timeout") from exc
+            raise ExtractionError("模型接口请求超时，请重试", "timeout") from exc
         except httpx.HTTPError as exc:
-            raise ExtractionError("MiniMax 网络连接失败，请检查网络和接口地址", "network") from exc
+            raise ExtractionError("模型接口网络连接失败，请检查网络和接口地址", "network") from exc
 
         details = {"http_status": response.status_code}
         if response.headers.get("x-request-id"):
             details["request_id"] = response.headers["x-request-id"][:128]
         if response.status_code in {401, 403}:
-            raise ExtractionError("MiniMax 鉴权失败，请检查 API Key 和订阅可用模型", "auth", details)
+            raise ExtractionError("模型接口鉴权失败，请检查 API Key、接口地址和可用模型", "auth", details)
         if response.status_code == 429:
-            raise ExtractionError("MiniMax 当前限流或额度不足，请稍后重试", "rate_limit", details)
+            raise ExtractionError("模型接口当前限流或额度不足，请稍后重试", "rate_limit", details)
         if response.status_code >= 400:
-            raise ExtractionError(f"MiniMax 请求失败（HTTP {response.status_code}），请检查模型和接口配置", "http_error", details)
+            raise ExtractionError(f"模型接口请求失败（HTTP {response.status_code}），请检查模型和接口配置", "http_error", details)
         return response
 
     def _parse_response(self, response: httpx.Response) -> QuoteData:
@@ -154,29 +170,29 @@ class MiniMaxExtractor:
         try:
             payload = response.json()
         except ValueError as exc:
-            raise ExtractionError("MiniMax 返回内容不是 JSON", "invalid_json", details) from exc
+            raise ExtractionError("模型接口返回内容不是 JSON", "invalid_json", details) from exc
         if not isinstance(payload, dict):
-            raise ExtractionError("MiniMax 响应格式不正确", "missing_result", details)
+            raise ExtractionError("模型接口响应格式不正确", "missing_result", details)
 
         if isinstance(payload.get("request_id"), str):
             details["request_id"] = payload["request_id"][:128]
         base_resp = payload.get("base_resp")
         if isinstance(base_resp, dict) and str(base_resp.get("status_code", 0)) != "0":
             details["provider_code"] = str(base_resp.get("status_code"))[:32]
-            raise ExtractionError("MiniMax 返回接口错误，请检查套餐额度和模型配置", "api_error", details)
+            raise ExtractionError("模型接口返回接口错误，请检查套餐额度和模型配置", "api_error", details)
         if payload.get("error"):
-            raise ExtractionError("MiniMax 返回接口错误，请检查套餐额度和模型配置", "api_error", details)
+            raise ExtractionError("模型接口返回接口错误，请检查套餐额度和模型配置", "api_error", details)
 
         choices = payload.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise ExtractionError("MiniMax 响应缺少识别结果", "missing_result", details)
+            raise ExtractionError("模型接口响应缺少识别结果", "missing_result", details)
         choice = choices[0]
         details["finish_reason"] = str(choice.get("finish_reason", ""))[:32]
         if choice.get("finish_reason") == "length":
-            raise ExtractionError("MiniMax 输出被截断，请缩短输入或调整模型", "truncated", details)
+            raise ExtractionError("模型接口输出被截断，请缩短输入或调整模型", "truncated", details)
         message = choice.get("message")
         if not isinstance(message, dict):
-            raise ExtractionError("MiniMax 响应缺少识别结果", "missing_result", details)
+            raise ExtractionError("模型接口响应缺少识别结果", "missing_result", details)
         calls = message.get("tool_calls") or []
         details["tool_call_count"] = len(calls) if isinstance(calls, list) else 0
         arguments = None
@@ -198,28 +214,39 @@ class MiniMaxExtractor:
         if isinstance(arguments, str):
             content = re.sub(r"<think>.*?</think>", "", arguments, flags=re.DOTALL).strip()
             if content.startswith("<think>"):
-                raise ExtractionError("MiniMax 只返回了思考内容，没有识别结果", "missing_result", details)
+                raise ExtractionError("模型接口只返回了思考内容，没有识别结果", "missing_result", details)
             fenced = re.fullmatch(r"```(?:json)?\s*\n?(.*?)\n?```", content, flags=re.DOTALL | re.IGNORECASE)
             if fenced:
                 content = fenced.group(1).strip()
             try:
                 arguments = json.loads(content)
             except ValueError as exc:
-                raise ExtractionError("MiniMax 未返回可解析的报价 JSON", "invalid_json", details) from exc
+                raise ExtractionError("模型接口未返回可解析的报价 JSON", "invalid_json", details) from exc
         if not isinstance(arguments, dict):
-            raise ExtractionError("MiniMax 未返回报价对象", "missing_result", details)
+            raise ExtractionError("模型接口未返回报价对象", "missing_result", details)
         try:
             data = QuoteData.model_validate(arguments)
         except ValidationError as exc:
             details["fields"] = [{"path": ".".join(map(str, error["loc"])), "type": error["type"]}
                                   for error in exc.errors()[:12]]
-            raise ExtractionError("MiniMax 返回的字段格式不符合报价结构", "invalid_schema", details) from exc
+            raise ExtractionError("模型接口返回的字段格式不符合报价结构", "invalid_schema", details) from exc
         if not any((data.customer_name, data.delivery_requirement, data.customer_total_price)) and not any(
             any((item.product_name, item.specification, item.material, item.quantity, item.unit,
                  item.unit_price, item.customer_total_price, item.surface_treatment)) for item in data.items
         ):
-            raise ExtractionError("MiniMax 没有识别出可复核的信息", "empty_result", details)
+            raise ExtractionError("模型接口没有识别出可复核的信息", "empty_result", details)
         return data
+
+
+class MiniMaxExtractor(OpenAICompatibleExtractor):
+    """Compatibility wrapper for existing imports and configuration."""
+
+    def __init__(self, key: str | None = None, base_url: str | None = None, model: str | None = None):
+        super().__init__(
+            key=key,
+            base_url=base_url or os.getenv("OPENAI_BASE_URL") or os.getenv("MINIMAX_BASE_URL") or "https://api.minimax.cn/v1",
+            model=model or os.getenv("OPENAI_MODEL") or os.getenv("MINIMAX_MODEL") or "MiniMax-M3.1-Flash",
+        )
 
 
 class MockExtractor:

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request
 
 from .db import Base, Quote, utcnow
-from .extractor import ExtractionError, MiniMaxExtractor, MockExtractor, QuoteExtractor, validate_evidence
+from .extractor import ExtractionError, OpenAICompatibleExtractor, MockExtractor, QuoteExtractor, validate_evidence
 from .file_import import MAX_FILE_BYTES, FileImportError, extract_file
 from .review import review
 from .schemas import ConfirmQuote, CreateQuote, ExtractQuote, QuoteData, QuoteItem
@@ -71,7 +71,9 @@ def create_app(database_url: str | None = None, extractor: QuoteExtractor | None
     SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
     provider = os.getenv("AI_PROVIDER", "mock").lower().strip()
-    chosen_extractor = extractor or (MockExtractor() if provider == "mock" else MiniMaxExtractor())
+    if extractor is None and provider not in {"mock", "openai", "minimax"}:
+        raise ValueError("AI_PROVIDER 配置无效，请使用 mock 或 openai")
+    chosen_extractor = extractor or (MockExtractor() if provider == "mock" else OpenAICompatibleExtractor())
     app = FastAPI(title="企业 AI 智能报价审核系统", version="1.0.0")
     app.state.provider = provider if extractor is None else "test"
     app.state.extractor = chosen_extractor
