@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>报价审核台</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">¥</span><div><strong>报价审核台</strong><small>AI ASSISTED REVIEW</small></div></div>
+      <nav aria-label="主导航">
+        <button id="navNew" class="nav-item active" type="button"><span>＋</span> 新建审核</button>
+        <button id="navHistory" class="nav-item" type="button"><span>▤</span> 历史记录</button>
+      </nav>
+      <div class="side-note"><span class="live-dot"></span> 本地单用户演示<br><small>所有金额由程序计算</small></div>
+    </aside>
+
+    <main class="main-content">
+      <header class="page-header">
+        <div><p class="eyebrow">QUOTE REVIEW WORKSPACE</p><h1 id="pageTitle">新建报价审核</h1><p id="pageSubtitle">粘贴客户需求，识别后逐项复核。</p></div>
+        <div class="provider-badge" id="providerBadge">模型：{{ provider }}</div>
+      </header>
+
+      <div id="notice" class="notice" role="status" hidden></div>
+
+      <section id="newView" class="view">
+        <div class="workspace-grid">
+          <section class="card source-card">
+            <div class="card-title"><div><span class="step">01</span><h2>客户原始需求</h2></div><span class="subtle">保留原文</span></div>
+            <div id="uploadControls" class="upload-controls"><input id="uploadFile" type="file" accept=".txt,.md,.pdf,.xlsx" aria-label="选择客户报价文件"><button id="uploadBtn" class="button ghost" type="button">提取文件内容</button><span id="uploadInfo" class="hint" role="status">支持 TXT、MD、可复制文字的 PDF、XLSX；单文件不超过 5 MB。原件不会保存。</span></div>
+            <textarea id="rawText" placeholder="例如：\n客户：示例客户甲\n产品：展示架\n规格：900mm × 600mm\n材质：铝合金\n数量：20套\n单价：380元/套\n客户填写总金额：7600元\n交货要求：两周内交付\n备注：黑色喷涂"></textarea>
+            <div class="source-actions"><button id="createBtn" class="button primary" type="button">创建并识别</button><span class="hint">识别结果会自动填入复核表单</span></div>
+          </section>
+          <div class="right-column">
+            <section id="emptyState" class="card empty-state"><div class="empty-icon">◎</div><h2>等待录入报价</h2><p>创建记录后，可以核对 AI 提取结果、修改明细并确认保存。</p></section>
+            <div id="recordArea" hidden>
+              <section class="card record-toolbar"><div><p class="eyebrow">REVIEW RECORD</p><h2 id="recordHeading">报价记录</h2><p id="recordMeta" class="subtle"></p></div><span id="statusBadge" class="status-badge">待复核</span></section>
+              <section id="extractionPanel" class="card extraction-panel" role="status"><h2 id="extractionTitle"></h2><p id="extractionMessage"></p><div class="action-buttons"><button id="retryBtn" class="button primary" type="button">重试 AI 识别</button><button id="manualBtn" class="button secondary" type="button">手动录入</button></div></section>
+              <div id="reviewWorkspace" hidden>
+              <section class="card editor-card"><div class="card-title"><div><span class="step">02</span><h2>人工复核</h2></div><span class="subtle">修改后保存草稿</span></div><div id="editor"></div><button id="addItemBtn" class="button ghost" type="button">＋ 添加产品明细</button></section>
+              <section class="card review-card"><div class="card-title"><div><span class="step">03</span><h2>金额与异常检查</h2></div><span class="subtle">服务器校验</span></div><div id="reviewPanel"></div></section>
+              <section class="card action-card"><div id="ackWrap" class="ack-wrap"><label><input id="ackWarnings" type="checkbox"> 我已核对并知悉非关键字段缺失提醒</label></div><div class="action-buttons"><button id="saveBtn" class="button secondary" type="button">保存草稿</button><button id="confirmBtn" class="button primary" type="button">确认保存</button><button id="cloneBtn" class="button secondary" type="button" hidden>复制为新草稿</button></div></section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="historyView" class="view" hidden><div class="card history-card"><div class="card-title"><div><span class="step">▤</span><h2>历史记录</h2></div><button id="refreshBtn" class="button ghost" type="button">刷新</button></div><div id="historyList"></div></div></section>
+    </main>
+  </div>
+  <script>window.APP_PROVIDER = {{ provider|tojson }};</script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
